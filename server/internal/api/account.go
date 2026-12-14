@@ -30,17 +30,6 @@ func validPassword(w http.ResponseWriter, password string) bool {
 	return true
 }
 
-// createUser creates the account on behalf of actor. It writes the error
-// response and returns false on failure.
-func (s *Server) createUser(w http.ResponseWriter, r *http.Request, actor store.Actor, u store.NewUser) (store.User, bool) {
-	user, err := s.opts.Store.CreateUserAs(r.Context(), actor, u, s.opts.Now())
-	if err != nil {
-		s.writeStoreError(w, err, userNotFound)
-		return store.User{}, false
-	}
-	return user, true
-}
-
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var req loginRequest
 	if !readJSON(w, r, &req) {
@@ -62,10 +51,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		accountDisabled(w)
 		return
 	}
-	if err := s.startSession(w, r, user); err != nil {
+	now := s.opts.Now()
+	cookie := s.newSessionCookie(now)
+	if err := s.opts.Store.CreateSession(r.Context(), cookie.Value, user.ID, now, cookie.Expires); err != nil {
 		s.internalError(w, err)
 		return
 	}
+	http.SetCookie(w, cookie)
 	writeJSON(w, http.StatusOK, map[string]any{"user": newUserView(user)})
 }
 
@@ -80,30 +72,41 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registrationEnabled(w http.ResponseWriter) bool {
 	if !s.opts.AllowRegister {
 		writeError(w, http.StatusForbidden, "registration_disabled", "self-registration is disabled")
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
+	if !s.registrationEnabled(w) {
 		return
 	}
-	var req loginRequest
+	if crossSite(r) {
+		writeError(w, http.StatusForbidden, "forbidden", "cross-site request refused")
+		return
+	}
+	var req struct {
+		loginRequest
+		InviteCode string `json:"invite_code"`
+	}
 	if !readJSON(w, r, &req) {
 		return
 	}
-	// Start-up makes the holder of the bootstrap administrator's name an
-	// administrator, so nobody may register it while it is free.
-	if s.opts.Store.ReservedUsername(req.Username) {
-		writeError(w, http.StatusConflict, "conflict", "username already exists")
+	now := s.opts.Now()
+	cookie := s.newSessionCookie(now)
+	user, err := s.opts.Store.RegisterWithInvite(r.Context(), req.Username, req.Password, req.InviteCode, cookie.Value, now, cookie.Expires)
+	if errors.Is(err, store.ErrInvalidInvite) {
+		writeError(w, http.StatusForbidden, "invalid_invite", store.ErrInvalidInvite.Error())
 		return
 	}
-	// Nobody is signed in yet, so the account is created by the system.
-	user, ok := s.createUser(w, r, store.SystemActor, store.NewUser{Username: req.Username, Password: req.Password})
-	if !ok {
+	if err != nil {
+		s.writeStoreError(w, err, userNotFound)
 		return
 	}
-	if err := s.startSession(w, r, user); err != nil {
-		s.internalError(w, err)
-		return
-	}
+	http.SetCookie(w, cookie)
 	writeJSON(w, http.StatusCreated, map[string]any{"user": newUserView(user)})
 }
 

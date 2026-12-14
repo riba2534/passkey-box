@@ -99,6 +99,9 @@ func (s *Server) routeTable() []route {
 
 		{"GET /api/v1/admin/overview", s.admin(s.handleAdminOverview)},
 		{"GET /api/v1/admin/audit", s.admin(s.handleAdminAudit)},
+		{"GET /api/v1/admin/invites", s.admin(s.handleAdminListInvites)},
+		{"POST /api/v1/admin/invites", s.admin(s.handleAdminCreateInvite)},
+		{"DELETE /api/v1/admin/invites/{invite_id}", s.admin(s.handleAdminDeleteInvite)},
 		{"GET /api/v1/admin/users", s.admin(s.handleAdminListUsers)},
 		{"POST /api/v1/admin/users", s.admin(s.handleAdminCreateUser)},
 		{"POST /api/v1/admin/users/batch-create", s.admin(s.handleAdminBatchCreateUsers)},
@@ -156,29 +159,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(w, r)
 }
 
-// startSession creates a session for the user and sets the cookie.
-func (s *Server) startSession(w http.ResponseWriter, r *http.Request, user store.User) error {
+// newSessionCookie prepares a cookie. Callers send it only after the session
+// is committed, along with the new account in the case of registration.
+func (s *Server) newSessionCookie(now time.Time) *http.Cookie {
 	buf := make([]byte, 32)
-	if _, err := rand.Read(buf); err != nil {
-		return err
-	}
-	token := base64.RawURLEncoding.EncodeToString(buf)
-	now := s.opts.Now()
-	expires := now.Add(sessionLifetime)
-	if err := s.opts.Store.CreateSession(r.Context(), token, user.ID, now, expires); err != nil {
-		return err
-	}
-	http.SetCookie(w, &http.Cookie{
+	rand.Read(buf)
+	return &http.Cookie{
 		Name:     sessionCookie,
-		Value:    token,
+		Value:    base64.RawURLEncoding.EncodeToString(buf),
 		Path:     "/",
-		Expires:  expires,
+		Expires:  now.Add(sessionLifetime),
 		MaxAge:   int(sessionLifetime / time.Second),
 		HttpOnly: true,
 		Secure:   s.opts.CookieSecure,
 		SameSite: http.SameSiteLaxMode,
-	})
-	return nil
+	}
 }
 
 func (s *Server) clearSessionCookie(w http.ResponseWriter) {
