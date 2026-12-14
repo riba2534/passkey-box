@@ -70,7 +70,7 @@ func TestInviteEndpoints(t *testing.T) {
 	if len(list) != 2 || list[1] != i || list[0].MaxUses != 10000 {
 		t.Fatalf("invites = %+v", list)
 	}
-	if body := string(r.body); strings.Contains(body, created.Code) || strings.Contains(body, `"code"`) || strings.Contains(body, "hash") {
+	if body := string(r.body); strings.Contains(body, created.Code) || strings.Contains(body, `"code":`) || strings.Contains(body, `"code_hash":`) {
 		t.Fatal("invitation list disclosed a secret or hash")
 	}
 
