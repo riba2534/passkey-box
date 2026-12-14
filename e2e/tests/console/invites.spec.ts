@@ -26,6 +26,8 @@ test('an administrator invites two users and the code stops working after both r
     try {
       await guest.goto(serverUrl);
       await guest.getByRole('button', { name: '注册新账户' }).click();
+      // The login form has the same username and password labels.
+      await expect(guest.getByLabel('邀请码')).toBeVisible();
       const username = 'guest-' + randomBytes(6).toString('hex');
       const password = randomBytes(18).toString('base64url');
       await guest.getByLabel('用户名').fill(username);
@@ -53,4 +55,10 @@ test('an administrator invites two users and the code stops working after both r
       await guest.close();
     }
   }
+
+  await uses.fill('5');
+  await row.getByRole('button', { name: /^撤销邀请码/ }).click();
+  await dialog.getByRole('button', { name: '撤销', exact: true }).click();
+  await expect(row).toHaveCount(0);
+  await expect(uses).toHaveValue('5');
 });
