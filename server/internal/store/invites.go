@@ -103,6 +103,11 @@ func (s *Store) RegisterWithInvite(ctx context.Context, username, password, code
 		if s.ReservedUsername(username) {
 			return errUsernameTaken
 		}
+		// The extension uses HTTP Basic, which separates the username and
+		// password at the first colon. Don't spend a use on an unusable login.
+		if strings.Contains(username, ":") {
+			return Invalid("username must not contain a colon")
+		}
 		user, err = insertUser(ctx, tx, SystemActor, NewUser{Username: username, Password: password}, hashes[0], now)
 		if err != nil {
 			return err

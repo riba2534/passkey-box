@@ -279,7 +279,7 @@
 
 请求 `{"username": "alice", "password": "secret", "invite_code": "…"}`。邀请码去除首尾空白后区分大小写。成功创建普通用户，返回 201 `{"user": User}` 并设置会话 Cookie。账户、会话、邀请码用量及操作日志在同一事务中写入，每成功注册一个账户消耗一次，失败不扣次数。
 
-未开启注册返回 403 `registration_disabled`。跨站注册返回 403 `forbidden`。缺少邀请码、邀请码错误、已撤销或用完均返回 403 `invalid_invite`。邀请码有效但用户名已存在或是 `PKB_ADMIN_USERNAME` 指定的管理员用户名时返回 409。管理员直接创建用户无需邀请码。
+未开启注册返回 403 `registration_disabled`。跨站注册返回 403 `forbidden`。缺少邀请码、邀请码错误、已撤销或用完均返回 403 `invalid_invite`。邀请码有效但用户名已存在或是 `PKB_ADMIN_USERNAME` 指定的管理员用户名时返回 409。自助注册的用户名不能包含半角冒号（400），以便扩展使用 HTTP Basic 登录。管理员直接创建用户无需邀请码。
 
 ### `GET /api/v1/me`
 

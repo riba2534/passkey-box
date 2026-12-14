@@ -37,6 +37,10 @@ test('an administrator invites two users and the code stops working after both r
       if (n === 1) {
         await submit.click();
         await expect(guest.getByRole('alert')).toHaveText('请输入邀请码');
+        await guest.getByLabel('用户名').fill('test:name');
+        await submit.click();
+        await expect(guest.getByRole('alert')).toContainText('用户名不能包含半角冒号');
+        await guest.getByLabel('用户名').fill(username);
       }
       await guest.getByLabel('邀请码').fill(code);
       await submit.click();

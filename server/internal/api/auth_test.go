@@ -198,6 +198,7 @@ func TestRegister(t *testing.T) {
 
 		e.anon().register("CAROL", "x", code).expectError(http.StatusConflict, "conflict")
 		e.anon().register("", "x", code).expectError(http.StatusBadRequest, "invalid_request")
+		e.anon().register("test:name", "x", code).expectError(http.StatusBadRequest, "invalid_request")
 		e.anon().register("dave", "", code).expectError(http.StatusBadRequest, "invalid_request")
 		e.anon().register("dave", "pw", code).expect(http.StatusCreated)
 		e.anon().register("eve", "pw", code).expectError(http.StatusForbidden, "invalid_invite")

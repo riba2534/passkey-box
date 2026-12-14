@@ -136,6 +136,7 @@ function renderAuth(mode) {
     if (register && password.value !== confirm.value) return void (error.textContent = '两次输入的密码不一致');
     const body = { username: u, password: password.value };
     if (register) {
+      if (u.includes(':')) return void (error.textContent = '用户名不能包含半角冒号，否则无法登录插件');
       body.invite_code = invite.value.trim();
       if (!body.invite_code) return void (error.textContent = '请输入邀请码');
     }
