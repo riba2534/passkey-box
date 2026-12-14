@@ -23,7 +23,8 @@
   | 403 | `account_disabled` | 账户已被管理员停用 |
   | 403 | `read_only_token` | 只读令牌发起 GET 以外的请求 |
   | 403 | `token_not_allowed` | 该接口不接受 API 令牌（修改密码、管理令牌） |
-  | 403 | `registration_disabled` | 未开启自助注册时调用注册接口 |
+  | 403 | `registration_disabled` | 未开启自助注册时注册或生成邀请码 |
+  | 403 | `invalid_invite` | 邀请码缺失、错误、已用完或已撤销 |
   | 404 | `not_found` | 资源不存在（包括无权访问的凭据） |
   | 409 | `conflict` | 用户名已存在、凭据 ID 已存在 |
   | 500 | `internal` | 其他错误 |
@@ -216,6 +217,9 @@
 | `user.update` | 被修改的用户 | — | `{"changes": {...}}`：只列实际变化的项，`username`、`is_admin`、`disabled`、`note` 为 `{"from", "to"}`，`password` 为 `true` |
 | `user.delete` | 被删除的用户 | 交接对象或 `null` | `{"credentials_deleted": n, "credentials_transferred": n}` |
 | `user.revoke_sessions` | 用户 | — | `{"sessions": n, "tokens": n}` |
+| `invite.create` | — | — | `{"invite_id": id, "max_uses": n}` |
+| `invite.redeem` | 新用户 | — | `{"invite_id": id}` |
+| `invite.revoke` | — | — | `{"invite_id": id}` |
 | `credential.create` | 主人 | — | `{}` |
 | `credential.update` | 主人 | — | 只列实际变化的项：`label`、`rp_name`、`user_name`、`user_display_name` 为 `{"from", "to"}`；`fields` 为 `{"added": [label…], "removed": [label…], "changed": [label…]}` |
 | `credential.delete` | 主人 | — | `{}` |
@@ -255,7 +259,7 @@
 {"version": "0.6.0", "allow_register": false, "extension_download": true, "skill_url": "/skill.md"}
 ```
 
-`extension_download` 表示 `GET /downloads/passkey-box-extension.zip` 是否可用（见下文）。
+`allow_register` 表示是否开放邀请码注册。`extension_download` 表示 `GET /downloads/passkey-box-extension.zip` 是否可用（见下文）。
 
 ### `GET /downloads/passkey-box-extension.zip`
 
@@ -273,7 +277,9 @@
 
 ### `POST /api/v1/auth/register`
 
-请求同登录。`PKB_ALLOW_REGISTER=true` 时创建普通用户，返回 201 `{"user": User}` 并设置会话 Cookie；用户名已存在，或者是 `PKB_ADMIN_USERNAME` 指定的管理员用户名，返回 409；未开启返回 403 `registration_disabled`。
+请求 `{"username": "alice", "password": "secret", "invite_code": "…"}`。邀请码去除首尾空白后区分大小写。成功创建普通用户，返回 201 `{"user": User}` 并设置会话 Cookie。账户、会话、邀请码用量及操作日志在同一事务中写入，每成功注册一个账户消耗一次，失败不扣次数。
+
+未开启注册返回 403 `registration_disabled`。跨站注册返回 403 `forbidden`。缺少邀请码、邀请码错误、已撤销或用完均返回 403 `invalid_invite`。邀请码有效但用户名已存在或是 `PKB_ADMIN_USERNAME` 指定的管理员用户名时返回 409。管理员直接创建用户无需邀请码。
 
 ### `GET /api/v1/me`
 
@@ -427,6 +433,16 @@
 | `GET /api/v1/admin/overview` | 200 `{"users": {"total", "admins", "disabled"}, "credentials": {"total", "shared", "shares", "sites"}, "sites": [{"rp_id", "credentials", "owners"}], "recent_events": [AuditEvent]}`。`credentials.shared` 是有共享的凭据数，`shares` 是共享关系总数，`sites` 是不同网站数；`sites` 列表按凭据数取前 20；`recent_events` 是最近 10 条操作日志 |
 | `GET /api/v1/admin/audit` | 全站操作日志：200 `{"events": [AuditEvent], "next_before": id}`，新的在前。参数：`user_id`（执行人、受影响的用户或另一方之一是他）、`actor_id`、`action`（精确匹配；以 `.` 结尾时按前缀，例如 `credential.`）、`credential_id`、`before`、`limit`（默认 50，最大 200） |
 
+### 邀请码
+
+每个 `Invite` 包含 `id`、便于辨认的前缀 `prefix`、可用总次数 `max_uses`、已用次数 `used_count` 和创建时间 `created_at`。完整码只在创建时返回一次，数据库中仅保存码的 SHA-256 摘要和前缀。关闭注册后仍可查看和撤销已生成的邀请码。
+
+| 方法与路径 | 请求 | 响应 |
+|---|---|---|
+| `GET /api/v1/admin/invites` | — | 200 `{"invites": [Invite]}`，最新的在前，包含已用完的码 |
+| `POST /api/v1/admin/invites` | `{"max_uses": 3}`，必填，整数 1–10000 | 201 `{"invite": Invite, "code": "…"}` |
+| `DELETE /api/v1/admin/invites/{invite_id}` | — | 204，立即撤销并从列表移除，不影响已注册账户。不存在时返回 404 |
+
 ### 用户
 
 | 方法与路径 | 请求 | 响应 |
@@ -499,7 +515,7 @@
 | `PKB_LISTEN` | `:8080` | 监听地址 |
 | `PKB_DB` | `./data/passkey-box.db` | SQLite 文件路径，所在目录不存在时自动创建 |
 | `PKB_ADMIN_USERNAME` / `PKB_ADMIN_PASSWORD` | 空 | 两者都设置时，启动时确保该用户存在且是管理员；用户不存在则用该密码创建，已存在则只把它设为管理员，不改密码。这个用户名不能被改掉，其他用户也不能改名或注册成它 |
-| `PKB_ALLOW_REGISTER` | `false` | 是否允许在 Web 后台自助注册 |
+| `PKB_ALLOW_REGISTER` | `false` | `invite` 开启邀请码注册，`false` 关闭自助注册。兼容旧布尔配置，`true` 也要求邀请码 |
 | `PKB_COOKIE_SECURE` | `false` | 会话 Cookie 是否加 Secure（HTTPS 部署时设为 `true`） |
 | `PKB_EXTENSION_ZIP` | 空 | 扩展安装包路径，供 Web 后台下载 |
 
@@ -512,9 +528,11 @@
 | 0 | 0.5.0 及更早 | 用户、会话、凭据 |
 | 1 | 0.6.0 | 共享、API 令牌、操作日志三张表，用户的停用和备注两列，凭据 ID 全站唯一 |
 | 2 | 0.7.0 | 凭据加 `fields`（自定义字段的 JSON 数组，默认 `'[]'`）和 `edited`（改过的名称，默认 `''`）两列 |
+| 3 | 支持邀请码的服务端 | 新增邀请码表，记录每个码的摘要、前缀、次数上限、已用次数和创建时间 |
 
-启动时如果数据库版本低于程序版本，服务端会先用 `VACUUM INTO` 在数据库旁边留一份完整副本（例如 `passkey-box.pre-v2-20261123T010203Z.db`，`pre-v2` 表示升级到版本 2 之前，副本里的版本号还是升级前的；权限与数据库文件相同；日志里会打印路径），再在一个事务里一次升级到程序的版本（版本 0 的数据库直接升到 2）。升级只增加表、列和索引，不改写已有数据；失败时整体回滚，服务拒绝启动，数据库保持原样。旧版本的程序可以继续打开升级后的数据库（它们按列名读写，新列有默认值），回滚部署不需要恢复数据。回滚时注意：
+启动时如果数据库版本低于程序版本，服务端会先用 `VACUUM INTO` 在数据库旁边留一份完整副本（例如 `passkey-box.pre-v3-20261123T010203Z.db`，`pre-v3` 表示升级到版本 3 之前，副本里的版本号还是升级前的，权限与数据库文件相同，日志里会打印路径），再在一个事务里升级到程序的版本。升级只增加表、列和索引，不改写已有数据。失败时整体回滚，服务拒绝启动，数据库保持原样。旧版程序可以继续打开升级后的数据库，回滚部署不需要恢复数据。
 
+- 回滚到不支持邀请码的版本前，请把 `PKB_ALLOW_REGISTER` 设为 `false`。旧版会拒绝 `invite` 配置，设为 `true` 则会开放无邀请码注册。
 - 旧版本不认识「停用」，回滚后被停用的用户又能登录，回滚前请先重置他们的密码。
 - 回滚期间在旧版本里重新注册或删除通行密钥，会连带删掉它们的共享；再升级回来后这些共享不会恢复。
 - 0.6.0 不显示自定义字段（改过的名称照常显示），也不会改动它们；但在 0.6.0 里重新注册的通行密钥不保留备注、自定义字段和改过的名称。

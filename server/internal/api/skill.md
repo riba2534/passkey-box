@@ -70,6 +70,7 @@ curl -sS "$PKB_URL/api/v1/me" -H "$AUTH"
 | 403 | `read_only_token` | 只读令牌发起写请求 |
 | 403 | `token_not_allowed` | 这个接口不接受 API 令牌 |
 | 403 | `registration_disabled` | 服务端没有开放自助注册 |
+| 403 | `invalid_invite` | 邀请码缺失、错误、已用完或已撤销 |
 | 404 | `not_found` | 资源不存在，或者你无权访问这条通行密钥 |
 | 409 | `conflict` | 用户名已存在、凭据 ID 已存在 |
 | 500 | `internal` | 服务端错误 |
@@ -117,7 +118,7 @@ curl -sS "$PKB_URL/api/v1/me" -H "$AUTH"
 | `GET /api/v1/info` | `{"version", "allow_register", "extension_download", "skill_url"}` |
 | `POST /api/v1/auth/login` | Web 后台用密码登录并设置会话 Cookie。Agent 不要使用 |
 | `POST /api/v1/auth/logout` | 退出 Web 后台会话，204 |
-| `POST /api/v1/auth/register` | 自助注册（服务端开启时），Agent 不要使用 |
+| `POST /api/v1/auth/register` | 受邀者在网页填写用户名、密码和 `invite_code` 注册普通账户，Agent 不要使用 |
 
 ### 当前用户
 
@@ -155,6 +156,14 @@ curl -sS "$PKB_URL/api/v1/me" -H "$AUTH"
 |---|---|---|
 | `GET /api/v1/admin/overview` | — | `{"users": {"total", "admins", "disabled"}, "credentials": {"total", "shared", "shares", "sites"}, "sites": [{"rp_id", "credentials", "owners"}], "recent_events": [AuditEvent]}`。`credentials.shared` 是有共享的通行密钥数，`shares` 是共享关系数，`sites` 是不同网站数；`sites` 列表按通行密钥数取前 20；`recent_events` 是最近 10 条操作日志 |
 | `GET /api/v1/admin/audit` | 参数 `user_id`（执行人、受影响的用户或另一方之一）、`actor_id`、`action`（精确匹配；以 `.` 结尾时按前缀，例如 `credential.`）、`credential_id`、`before`、`limit` | `{"events": [AuditEvent], "next_before": id或null}`，新的在前 |
+
+### 管理员管理邀请码
+
+| 方法与路径 | 请求 | 响应与规则 |
+|---|---|---|
+| `GET /api/v1/admin/invites` | — | `{"invites": [{"id", "prefix", "max_uses", "used_count", "created_at"}]}`，包含已用完的码 |
+| `POST /api/v1/admin/invites` | `{"max_uses": 1}`，必填，整数 1–10000 | 201 `{"invite": Invite, "code": "…"}`。只在管理员明确要求时生成，完整码只返回一次，不写入日志 |
+| `DELETE /api/v1/admin/invites/{invite_id}` | — | 204，撤销剩余次数，不影响已经注册的账户 |
 
 ### 管理员：用户
 
@@ -249,6 +258,9 @@ curl -sS "$PKB_URL/api/v1/me" -H "$AUTH"
 | `user.update` | 被修改的用户（修改前的名字） | — | `{"changes": {…}}`，只列实际变化的项：`username`、`is_admin`、`disabled`、`note` 为 `{"from", "to"}`，`password` 为 `true` |
 | `user.delete` | 被删除的用户 | 交接对象或 `null` | `{"credentials_deleted": n, "credentials_transferred": n}` |
 | `user.revoke_sessions` | 用户 | — | `{"sessions": n, "tokens": n}` |
+| `invite.create` | — | — | `{"invite_id": id, "max_uses": n}` |
+| `invite.redeem` | 新用户 | — | `{"invite_id": id}` |
+| `invite.revoke` | — | — | `{"invite_id": id}` |
 | `credential.create` | 主人 | — | `{}` |
 | `credential.update` | 主人 | — | 只列变化的项：`label`、`rp_name`、`user_name`、`user_display_name` 为 `{"from", "to"}`；`fields` 为 `{"added", "removed", "changed"}`，各是字段 label 的数组，不记字段的值 |
 | `credential.delete` | 主人 | — | `{}` |
