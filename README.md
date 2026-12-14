@@ -129,6 +129,12 @@ DEPLOY_HOST=ubuntu@your-host SSH_KEY=~/.ssh/id_ed25519 PUBLIC_URL=https://passke
 
 用管理员账号登录 Web 后台，在「用户管理」里点「新建用户」，或者用「批量创建」一次粘贴多个用户名，由服务端生成密码。每个用户的通行密钥默认彼此隔离，主人可以共享给别人。
 
+要让受邀者自己设置密码，给服务端设置 `PKB_ALLOW_REGISTER=invite` 并重启服务。使用上面的部署脚本时，在服务器的 `passkey-box.env` 里设置后重新部署。
+
+1. 管理员打开「管理 → 邀请码」，填写可使用次数（默认 1 次），点击「生成邀请码」。完整码只显示一次，请复制后私下发给受邀者。
+2. 受邀者在登录页点击「注册新账户」，输入用户名、密码、确认密码和邀请码。成功后自动登录普通账户。
+3. 管理员可在「邀请码」查看剩余次数或撤销邀请码。每成功创建一个账户扣一次，注册失败不扣次数。撤销不影响已经注册的账户。
+
 ### 3. 安装扩展
 
 三种方式任选其一获取安装包：
@@ -287,7 +293,7 @@ sequenceDiagram
 | `PKB_LISTEN` | `:8080` | 监听地址 |
 | `PKB_DB` | `./data/passkey-box.db` | SQLite 文件路径，目录不存在时自动创建 |
 | `PKB_ADMIN_USERNAME` / `PKB_ADMIN_PASSWORD` | 空 | 启动时确保该管理员存在；已存在时只设为管理员，不改密码 |
-| `PKB_ALLOW_REGISTER` | `false` | 是否允许在 Web 后台自助注册 |
+| `PKB_ALLOW_REGISTER` | `false` | `invite` 开启邀请码注册，`false` 关闭自助注册。旧配置 `true` 升级后也必须凭码注册，回滚到旧版前请设回 `false`，以免开放无邀请码注册 |
 | `PKB_COOKIE_SECURE` | `false` | 会话 Cookie 是否带 `Secure`，HTTPS 部署时设为 `true` |
 | `PKB_EXTENSION_ZIP` | 空 | 扩展安装包路径，Web 后台「安装插件」页提供下载 |
 

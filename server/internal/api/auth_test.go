@@ -142,6 +142,22 @@ func TestLoginValidation(t *testing.T) {
 	c.do("POST", "/api/v1/auth/login", map[string]string{"username": "alice"}).expectError(http.StatusBadRequest, "invalid_request")
 }
 
+func (e *env) inviteCode(maxUses int) string {
+	e.t.Helper()
+	_, code, err := e.store.CreateInvite(e.t.Context(), store.SystemActor, maxUses, e.clock())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return code
+}
+
+func (c *client) register(username, password, code string) *response {
+	c.e.t.Helper()
+	return c.do("POST", "/api/v1/auth/register", map[string]string{
+		"username": username, "password": password, "invite_code": code,
+	})
+}
+
 func TestRegister(t *testing.T) {
 	t.Run("disabled", func(t *testing.T) {
 		e := newEnv(t)
@@ -166,23 +182,26 @@ func TestRegister(t *testing.T) {
 		}
 
 		b := e.browser()
-		r := b.do("POST", "/api/v1/auth/register", map[string]string{"username": " Carol ", "password": "pw"}).expect(http.StatusCreated)
+		code := e.inviteCode(2)
+		r := b.register(" Carol ", "pw", " "+code+"\n").expect(http.StatusCreated)
 		u := r.user()
 		if u.Username != "Carol" || u.IsAdmin {
 			t.Fatalf("registered user = %+v", u)
 		}
-		if sessionCookieFrom(r) == nil {
-			t.Fatal("register did not set a session cookie")
+		if c := sessionCookieFrom(r); c == nil || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.MaxAge != 30*24*3600 {
+			t.Fatalf("registration cookie = %+v", c)
 		}
-		b.do("GET", "/api/v1/me", nil).expect(http.StatusOK)
+		if me := b.do("GET", "/api/v1/me", nil).expect(http.StatusOK).user(); me.ID != u.ID {
+			t.Fatalf("session belongs to %d, registered %d", me.ID, u.ID)
+		}
 		e.basic("carol", "pw").do("GET", "/api/v1/me", nil).expect(http.StatusOK)
 
-		e.anon().do("POST", "/api/v1/auth/register", map[string]string{"username": "CAROL", "password": "x"}).
-			expectError(http.StatusConflict, "conflict")
-		e.anon().do("POST", "/api/v1/auth/register", map[string]string{"username": "", "password": "x"}).
-			expectError(http.StatusBadRequest, "invalid_request")
-		e.anon().do("POST", "/api/v1/auth/register", map[string]string{"username": "dave", "password": ""}).
-			expectError(http.StatusBadRequest, "invalid_request")
+		e.anon().register("CAROL", "x", code).expectError(http.StatusConflict, "conflict")
+		e.anon().register("", "x", code).expectError(http.StatusBadRequest, "invalid_request")
+		e.anon().register("test:name", "x", code).expectError(http.StatusBadRequest, "invalid_request")
+		e.anon().register("dave", "", code).expectError(http.StatusBadRequest, "invalid_request")
+		e.anon().register("dave", "pw", code).expect(http.StatusCreated)
+		e.anon().register("eve", "pw", code).expectError(http.StatusForbidden, "invalid_invite")
 	})
 }
 
@@ -192,9 +211,9 @@ func TestUsernameLength(t *testing.T) {
 	for range 64 {
 		name64 += "名"
 	}
-	e.anon().do("POST", "/api/v1/auth/register", map[string]string{"username": name64, "password": "pw"}).expect(http.StatusCreated)
-	e.anon().do("POST", "/api/v1/auth/register", map[string]string{"username": name64 + "x", "password": "pw"}).
-		expectError(http.StatusBadRequest, "invalid_request")
+	code := e.inviteCode(2)
+	e.anon().register(name64, "pw", code).expect(http.StatusCreated)
+	e.anon().register(name64+"x", "pw", code).expectError(http.StatusBadRequest, "invalid_request")
 }
 
 func TestChangePassword(t *testing.T) {
@@ -239,7 +258,7 @@ func TestUserViewsHideNote(t *testing.T) {
 	for name, r := range map[string]*response{
 		"me":       e.basic("alice", "pw").do("GET", "/api/v1/me", nil).expect(http.StatusOK),
 		"login":    e.anon().do("POST", "/api/v1/auth/login", map[string]string{"username": "alice", "password": "pw"}).expect(http.StatusOK),
-		"register": e.anon().do("POST", "/api/v1/auth/register", map[string]string{"username": "bob", "password": "pw"}).expect(http.StatusCreated),
+		"register": e.anon().register("bob", "pw", e.inviteCode(1)).expect(http.StatusCreated),
 	} {
 		var body struct {
 			User map[string]any `json:"user"`

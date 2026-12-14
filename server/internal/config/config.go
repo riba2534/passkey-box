@@ -28,7 +28,12 @@ func Load(getenv func(string) string) (Config, error) {
 		ExtensionZip:  strings.TrimSpace(getenv("PKB_EXTENSION_ZIP")),
 	}
 	var err error
-	if c.AllowRegister, err = parseBool("PKB_ALLOW_REGISTER", getenv("PKB_ALLOW_REGISTER")); err != nil {
+	// Prefer "invite" in deployments: older builds reject it instead of
+	// silently allowing unrestricted registration after a downgrade.
+	register := strings.TrimSpace(getenv("PKB_ALLOW_REGISTER"))
+	if register == "invite" {
+		c.AllowRegister = true
+	} else if c.AllowRegister, err = parseBool("PKB_ALLOW_REGISTER", register); err != nil {
 		return Config{}, err
 	}
 	if c.CookieSecure, err = parseBool("PKB_COOKIE_SECURE", getenv("PKB_COOKIE_SECURE")); err != nil {

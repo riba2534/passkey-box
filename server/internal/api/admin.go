@@ -84,8 +84,10 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request, c
 	if !readJSON(w, r, &req) {
 		return
 	}
-	user, ok := s.createUser(w, r, c.actor(), store.NewUser{Username: req.Username, Password: req.Password, IsAdmin: req.IsAdmin, Note: req.Note})
-	if !ok {
+	u := store.NewUser{Username: req.Username, Password: req.Password, IsAdmin: req.IsAdmin, Note: req.Note}
+	user, err := s.opts.Store.CreateUserAs(r.Context(), c.actor(), u, s.opts.Now())
+	if err != nil {
+		s.writeStoreError(w, err, userNotFound)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"user": newAdminUserView(user)})

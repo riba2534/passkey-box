@@ -55,7 +55,7 @@ setup('build and start the Passkey Box server and extension', async () => {
       PKB_DB: path.join(STACK_TMP, 'data', 'passkey-box.db'),
       PKB_ADMIN_USERNAME: admin.username,
       PKB_ADMIN_PASSWORD: admin.password,
-      PKB_ALLOW_REGISTER: 'false',
+      PKB_ALLOW_REGISTER: 'invite',
       PKB_EXTENSION_ZIP: '',
     },
     port: SERVER_PORT,

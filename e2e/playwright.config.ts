@@ -6,6 +6,7 @@ import { CHROMIUM_EXECUTABLE_PATH, TMP_ROOT } from './support/config.ts';
 //
 //   rp-setup ───────────┬──> harness     (test RP + CDP virtual authenticator only)
 //   stack-setup ────────┴──> extension   (test RP + Passkey Box server + extension)
+//   stack-setup ───────────> console     (Passkey Box web console)
 //
 // Each setup project has a teardown project that stops its processes by PID.
 export default defineConfig({
@@ -31,6 +32,7 @@ export default defineConfig({
     { name: 'stack-setup', testMatch: /setup\/stack\.setup\.ts$/, teardown: 'stack-teardown' },
     { name: 'stack-teardown', testMatch: /setup\/stack\.teardown\.ts$/ },
     { name: 'harness', testMatch: /rp-harness\.spec\.ts$/, dependencies: ['rp-setup'] },
+    { name: 'console', testMatch: /console\/.*\.spec\.ts$/, dependencies: ['stack-setup'] },
     { name: 'extension', testMatch: /extension\/.*\.spec\.ts$/, dependencies: ['rp-setup', 'stack-setup'] },
   ],
 });

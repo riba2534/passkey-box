@@ -31,6 +31,9 @@ func TestAdminEndpointsRequireAdmin(t *testing.T) {
 		{"POST", "/api/v1/admin/users/batch-delete", map[string]any{"users": []any{"alice"}}},
 		{"GET", "/api/v1/admin/overview", nil},
 		{"GET", "/api/v1/admin/audit", nil},
+		{"GET", "/api/v1/admin/invites", nil},
+		{"POST", "/api/v1/admin/invites", map[string]int{"max_uses": 1}},
+		{"DELETE", "/api/v1/admin/invites/1", nil},
 		{"GET", "/api/v1/admin/unknown", nil},
 	}
 	for _, ep := range endpoints {

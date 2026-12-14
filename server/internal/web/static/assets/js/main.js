@@ -8,6 +8,7 @@ import passkeys from './pages/passkeys.js';
 import activity from './pages/activity.js';
 import overview from './pages/overview.js';
 import users from './pages/users.js';
+import invites from './pages/invites.js';
 import credentials from './pages/credentials.js';
 import audit from './pages/audit.js';
 import agent from './pages/agent.js';
@@ -45,7 +46,7 @@ import settings from './pages/settings.js';
 // whose pages are all hidden from the user is left out.
 const NAV = [
   { pages: [passkeys, activity] },
-  { label: '管理', pages: [overview, users, credentials, audit] },
+  { label: '管理', pages: [overview, users, invites, credentials, audit] },
   { label: '设置', pages: [agent, install, settings] },
 ];
 
@@ -118,6 +119,10 @@ function renderAuth(mode) {
   const username = h('input', { class: 'input', id: 'login-username', name: 'username', autocomplete: 'username', autocapitalize: 'off', spellcheck: 'false' });
   const password = h('input', { class: 'input', id: 'login-password', name: 'password', type: 'password', autocomplete: register ? 'new-password' : 'current-password' });
   const confirm = register ? h('input', { class: 'input', id: 'login-confirm', type: 'password', autocomplete: 'new-password' }) : null;
+  const invite = register ? h('input', {
+    class: 'input', id: 'login-invite', name: 'invite_code', required: true,
+    autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false',
+  }) : null;
   const error = h('div', { class: 'form-error', role: 'alert' });
   const submit = h('button', { type: 'submit', class: 'btn btn-primary btn-block' }, register ? '注册' : '登录');
 
@@ -129,15 +134,22 @@ function renderAuth(mode) {
     if (invalid) return void (error.textContent = invalid);
     if (!password.value) return void (error.textContent = '请输入密码');
     if (register && password.value !== confirm.value) return void (error.textContent = '两次输入的密码不一致');
+    const body = { username: u, password: password.value };
+    if (register) {
+      if (u.includes(':')) return void (error.textContent = '用户名不能包含半角冒号，否则无法登录插件');
+      body.invite_code = invite.value.trim();
+      if (!body.invite_code) return void (error.textContent = '请输入邀请码');
+    }
     submit.disabled = true;
     try {
-      const data = await api('POST', register ? '/auth/register' : '/auth/login', { username: u, password: password.value });
+      const data = await api('POST', register ? '/auth/register' : '/auth/login', body);
       state.me = data.user;
       resetData();
       go('#/passkeys');
     } catch (err) {
       error.textContent = errText(err, {
         unauthorized: '用户名或密码错误',
+        invalid_invite: '邀请码无效或已用完',
         conflict: '该用户名已被使用',
         invalid_request: '用户名或密码格式不正确',
       });
@@ -149,11 +161,12 @@ function renderAuth(mode) {
   const card = h('div', { class: 'auth-card' },
     h('div', { class: 'auth-logo' }, brandMark()),
     h('h1', null, register ? '注册 Passkey Box' : '登录 Passkey Box'),
-    h('p', { class: 'auth-sub' }, register ? '创建账户后即可在插件中使用你的通行密钥' : '管理保存在服务器上的通行密钥'),
+    h('p', { class: 'auth-sub' }, register ? '请向管理员索取邀请码' : '管理保存在服务器上的通行密钥'),
     h('form', { onsubmit: onSubmit, novalidate: true },
       formRow('用户名', username),
       formRow('密码', password),
       register ? formRow('确认密码', confirm) : null,
+      register ? formRow('邀请码', invite) : null,
       error,
       submit),
     state.info.allow_register

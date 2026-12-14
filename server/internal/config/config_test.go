@@ -46,6 +46,15 @@ func TestValues(t *testing.T) {
 	}
 }
 
+func TestInviteRegistration(t *testing.T) {
+	for value, want := range map[string]bool{"invite": true, "true": true, "false": false, "": false} {
+		c, err := Load(envOf(map[string]string{"PKB_ALLOW_REGISTER": value}))
+		if err != nil || c.AllowRegister != want {
+			t.Errorf("PKB_ALLOW_REGISTER=%q: got %v, %v, want %v", value, c.AllowRegister, err, want)
+		}
+	}
+}
+
 func TestBootstrapNeedsBothVariables(t *testing.T) {
 	for _, env := range []map[string]string{
 		{"PKB_ADMIN_USERNAME": "admin"},
