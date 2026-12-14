@@ -45,7 +45,8 @@ function inviteForm(view) {
   const url = location.origin + '/#/register';
   const count = h('input', {
     class: 'input', id: 'invite-uses', name: 'max_uses', type: 'number', inputmode: 'numeric',
-    min: 1, max: MAX_USES, required: true, value: view.maxUses || 1, disabled: view.creating,
+    min: 1, max: MAX_USES, required: true, value: view.maxUses ?? 1, disabled: view.creating,
+    oninput: (e) => { view.maxUses = e.target.value; },
     'aria-describedby': 'invite-range',
   });
   const onSubmit = async (e) => {
