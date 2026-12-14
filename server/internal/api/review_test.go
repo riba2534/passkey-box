@@ -94,8 +94,10 @@ func TestRegistrationCannotTakeTheBootstrapAdminName(t *testing.T) {
 		t.Fatalf("users = %+v", users)
 	}
 	admin.do("DELETE", fmt.Sprintf("/api/v1/admin/users/%d", users[0].ID), nil).expect(http.StatusNoContent)
-	e.anon().do("POST", "/api/v1/auth/register", map[string]string{"username": "Admin", "password": "x"}).expectError(http.StatusConflict, "conflict")
-	e.anon().do("POST", "/api/v1/auth/register", map[string]string{"username": "eve", "password": "x"}).expect(http.StatusCreated)
+	code := e.inviteCode(1)
+	e.anon().register("Admin", "x", "invalid").expectError(http.StatusForbidden, "invalid_invite")
+	e.anon().register("Admin", "x", code).expectError(http.StatusConflict, "conflict")
+	e.anon().register("eve", "x", code).expect(http.StatusCreated)
 }
 
 // raw sends a request with extra headers through c's HTTP client (and so its
