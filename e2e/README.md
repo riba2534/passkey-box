@@ -39,6 +39,7 @@ git worktree remove /tmp/ext-e2e/v050
 | `rp/public/` | RP 页面；元素约定见 `index.html` 注释，结果字符串见 `client.js` 开头 |
 | `tests/setup/` | 准备与收尾（Playwright 项目依赖）：`rp.setup` 启动 RP；`stack.setup` 构建服务端与扩展、用临时数据库启动服务端、用管理员 `e2e-admin` 创建测试账号 `e2e-user-a` / `e2e-user-b`；对应的 teardown 按 PID 停进程、删临时目录 |
 | `tests/rp-harness.spec.ts` | RP 冒烟用例，只用 CDP 虚拟认证器 |
+| `tests/console/` | Web 后台用例，验证管理员生成邀请码、受邀者注册和次数用完后的提示 |
 | `tests/extension/` | 扩展 + 服务端用例 |
 | `support/` | 端口与路径、进程管理、服务端 API 客户端、RP 页面对象、扩展 fixture、虚拟认证器 |
 
