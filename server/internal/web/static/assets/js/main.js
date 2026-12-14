@@ -134,11 +134,13 @@ function renderAuth(mode) {
     if (invalid) return void (error.textContent = invalid);
     if (!password.value) return void (error.textContent = '请输入密码');
     if (register && password.value !== confirm.value) return void (error.textContent = '两次输入的密码不一致');
-    if (register && !invite.value.trim()) return void (error.textContent = '请输入邀请码');
+    const body = { username: u, password: password.value };
+    if (register) {
+      body.invite_code = invite.value.trim();
+      if (!body.invite_code) return void (error.textContent = '请输入邀请码');
+    }
     submit.disabled = true;
     try {
-      const body = { username: u, password: password.value };
-      if (register) body.invite_code = invite.value.trim();
       const data = await api('POST', register ? '/auth/register' : '/auth/login', body);
       state.me = data.user;
       resetData();

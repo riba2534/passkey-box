@@ -13,6 +13,8 @@ import (
 // MaxInviteUses caps the number of accounts a single invitation can create.
 const MaxInviteUses = 10000
 
+const inviteBytes = 24
+
 // ErrInvalidInvite covers unknown, revoked and exhausted invitation codes.
 var ErrInvalidInvite = errors.New("invalid or exhausted invitation code")
 
@@ -31,7 +33,7 @@ func (s *Store) CreateInvite(ctx context.Context, actor Actor, maxUses int, now 
 	if maxUses < 1 || maxUses > MaxInviteUses {
 		return Invite{}, "", Invalid("max_uses must be between 1 and %d", MaxInviteUses)
 	}
-	var buf [24]byte
+	var buf [inviteBytes]byte
 	rand.Read(buf[:])
 	code := base64.RawURLEncoding.EncodeToString(buf[:])
 	invite := Invite{Prefix: code[:8], MaxUses: maxUses, CreatedAt: fromMillis(toMillis(now))}
@@ -81,7 +83,12 @@ func (s *Store) DeleteInvite(ctx context.Context, actor Actor, id int64, now tim
 // before hashing and at commit, so another registration can take the last
 // use or an administrator can revoke the code while the password is hashed.
 func (s *Store) RegisterWithInvite(ctx context.Context, username, password, code, sessionToken string, now, expires time.Time) (User, error) {
-	codeHash := hashToken(strings.TrimSpace(code))
+	// Missing and malformed codes don't need a write transaction.
+	code = strings.TrimSpace(code)
+	if len(code) != base64.RawURLEncoding.EncodedLen(inviteBytes) {
+		return User{}, ErrInvalidInvite
+	}
+	codeHash := hashToken(code)
 	var user User
 	err := s.withPasswords(ctx, false, []string{password}, func(tx *sql.Tx, hashes []string) error {
 		var id int64

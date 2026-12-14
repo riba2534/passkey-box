@@ -18,6 +18,7 @@ test('an administrator invites two users and the code stops working after both r
   await dialog.getByRole('button', { name: '完成' }).click();
   await expect(page.locator('body')).not.toContainText(code);
   const row = page.locator('.subitem').filter({ hasText: code.slice(0, 8) });
+  await expect(row).toContainText('剩余 2 次');
 
   // Each visit uses a fresh browser context so no session cookies are shared.
   for (let n = 1; n <= 3; n++) {

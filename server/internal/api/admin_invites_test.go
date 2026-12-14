@@ -112,6 +112,7 @@ func TestRegisterRequiresInvite(t *testing.T) {
 		b.do("POST", "/api/v1/auth/register", map[string]string{"username": "bob", "password": "pw"}),
 		b.register("bob", "pw", "  "),
 		b.register("bob", "pw", "invalid"),
+		b.register("bob", "pw", strings.Repeat("x", 32)),
 		b.register("alice", "pw", "invalid"),
 	} {
 		r.expectError(http.StatusForbidden, "invalid_invite")
