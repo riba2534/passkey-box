@@ -20,6 +20,12 @@ const ACTIONS = [
     ['user.delete', '删除用户'],
     ['user.revoke_sessions', '强制下线'],
   ]],
+  ['邀请码', [
+    ['invite.', '全部邀请码操作'],
+    ['invite.create', '生成邀请码'],
+    ['invite.redeem', '使用邀请码注册'],
+    ['invite.revoke', '撤销邀请码'],
+  ]],
   ['通行密钥', [
     ['credential.', '全部通行密钥操作'],
     ['credential.create', '新建通行密钥'],

@@ -15,6 +15,7 @@ const ICONS = {
   'credential.transfer': 'transfer',
   'user.revoke_sessions': 'ban',
   credential: 'key',
+  invite: 'user-plus',
   token: 'bot',
   user: 'user',
 };

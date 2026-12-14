@@ -558,6 +558,12 @@ export function eventText(event, meId) {
     }
     case 'user.revoke_sessions':
       return say(actor, '注销了', whose, `的全部登录（${d.sessions || 0} 个会话、${d.tokens || 0} 个 API 令牌）`);
+    case 'invite.create':
+      return say(actor, '生成了邀请码', `#${d.invite_id}（可使用 ${d.max_uses} 次）`);
+    case 'invite.redeem':
+      return say(subject, '使用邀请码', `#${d.invite_id}`, '注册了账户');
+    case 'invite.revoke':
+      return say(actor, '撤销了邀请码', `#${d.invite_id}`);
     case 'credential.create':
       return say(actor, self ? '' : ['为', subject], '新建了通行密钥', cred);
     case 'credential.update': {
