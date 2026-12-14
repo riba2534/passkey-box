@@ -384,7 +384,11 @@ func (s *Store) EnsureAdmin(ctx context.Context, username, password string, now 
 
 // CreateSession stores a login session.
 func (s *Store) CreateSession(ctx context.Context, token string, userID int64, now, expires time.Time) error {
-	_, err := s.db.ExecContext(ctx,
+	return insertSession(ctx, s.db, token, userID, now, expires)
+}
+
+func insertSession(ctx context.Context, q queryer, token string, userID int64, now, expires time.Time) error {
+	_, err := q.ExecContext(ctx,
 		`INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`,
 		token, userID, toMillis(now), toMillis(expires))
 	return err

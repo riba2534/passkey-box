@@ -19,12 +19,13 @@ import (
 // Migrations only add tables, columns and indexes and never rewrite or delete
 // existing rows, so an older build can still open a migrated database (deploy
 // rollbacks rely on this).
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 // migrations[i] upgrades the schema from version i to i+1.
 var migrations = []func(ctx context.Context, tx *sql.Tx) error{
 	migrateV1,
 	migrateV2,
+	migrateV3,
 }
 
 // Migration describes what Open did to the schema.
@@ -136,9 +137,17 @@ func schemaShape(ctx context.Context, q queryer) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	v3, err := hasSchemaV3(ctx, q)
+	if err != nil {
+		return 0, err
+	}
 	switch {
 	case v2 && !v1:
 		return 0, fmt.Errorf("database has schema 2 without schema 1; restore it from a complete backup")
+	case v3 && !v2:
+		return 0, fmt.Errorf("database has schema 3 without schema 2; restore it from a complete backup")
+	case v3:
+		return 3, nil
 	case v2:
 		return 2, nil
 	case v1:
@@ -183,6 +192,20 @@ func hasSchemaV2(ctx context.Context, q queryer) (bool, error) {
 		return false, nil
 	}
 	return false, fmt.Errorf("database has only part of schema 2; restore it from a complete backup")
+}
+
+// hasSchemaV3 checks the invite table before restoring a logical backup.
+func hasSchemaV3(ctx context.Context, q queryer) (bool, error) {
+	var columns, matching int
+	if err := q.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(*) FILTER (
+		WHERE name IN ('id', 'code_hash', 'prefix', 'max_uses', 'used_count', 'created_at'))
+		FROM pragma_table_info('invites')`).Scan(&columns, &matching); err != nil {
+		return false, err
+	}
+	if columns != 0 && matching != 6 {
+		return false, fmt.Errorf("database has only part of schema 3; restore it from a complete backup")
+	}
+	return matching == 6, nil
 }
 
 // checkUniqueCredentialIDs reports a credential ID stored for more than one
@@ -272,4 +295,17 @@ func migrateV2(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+// migrateV3 adds invitation codes for self-registration.
+func migrateV3(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `CREATE TABLE invites (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		code_hash  TEXT    NOT NULL UNIQUE,
+		prefix     TEXT    NOT NULL,
+		max_uses   INTEGER NOT NULL CHECK (max_uses > 0),
+		used_count INTEGER NOT NULL DEFAULT 0 CHECK (used_count BETWEEN 0 AND max_uses),
+		created_at INTEGER NOT NULL
+	)`)
+	return err
 }
