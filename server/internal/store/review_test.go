@@ -111,7 +111,7 @@ func TestLogicalBackupOfSchema1IsMigrated(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if s.Migration.From != 1 || s.Migration.To != 2 || s.Migration.Snapshot == "" || userVersion(t, s.db) != 2 {
+	if s.Migration.From != 1 || s.Migration.To != SchemaVersion || s.Migration.Snapshot == "" || userVersion(t, s.db) != SchemaVersion {
 		t.Fatalf("migration = %+v", s.Migration)
 	}
 	if got := dumpRows(t, s.db, v1Columns); !reflect.DeepEqual(got, before) {
@@ -123,16 +123,20 @@ func TestLogicalBackupOfSchema1IsMigrated(t *testing.T) {
 	}
 }
 
-// 0.6.0 sets version 1 on a schema 2 database restored from a logical backup,
-// which already has the schema 2 columns.
-func TestSchema2AtVersion1IsNotMigratedAgain(t *testing.T) {
+// An older build can set its own version on a logical restore. The invites
+// table and its existing codes must be recognized and left intact.
+func TestRestoredInvitesAreNotMigratedAgain(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "pkb.db")
 	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustExec(t, s.db, `PRAGMA user_version = 1`)
+	invite, _, err := s.CreateInvite(t.Context(), SystemActor, 2, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, s.db, `PRAGMA user_version = 2`)
 	s.Close()
 
 	s, err = Open(path)
@@ -140,8 +144,11 @@ func TestSchema2AtVersion1IsNotMigratedAgain(t *testing.T) {
 		t.Fatalf("Open = %v", err)
 	}
 	defer s.Close()
-	if v := userVersion(t, s.db); v != 2 || s.Migration.From != 2 || s.Migration.Snapshot != "" {
+	if v := userVersion(t, s.db); v != SchemaVersion || s.Migration.From != SchemaVersion || s.Migration.Snapshot != "" {
 		t.Fatalf("user_version = %d, migration %+v", v, s.Migration)
+	}
+	if got, err := s.ListInvites(t.Context()); err != nil || len(got) != 1 || got[0] != invite {
+		t.Fatalf("restored invitations = %v, %v", got, err)
 	}
 	if got := snapshots(t, dir); len(got) != 0 {
 		t.Fatalf("snapshots = %v", got)
@@ -157,7 +164,7 @@ func TestPartialSchemaV1IsRefused(t *testing.T) {
 	}
 }
 
-func TestPartialSchemaV2IsRefused(t *testing.T) {
+func TestPartialSchemaIsRefused(t *testing.T) {
 	for name, tc := range map[string]struct {
 		write   func(t *testing.T, path string)
 		version int
@@ -171,6 +178,10 @@ func TestPartialSchemaV2IsRefused(t *testing.T) {
 		"without schema 1": {func(t *testing.T, path string) { writeV0Database(t, path, nil) }, 0,
 			[]string{`ALTER TABLE credentials ADD COLUMN fields TEXT NOT NULL DEFAULT '[]'`,
 				`ALTER TABLE credentials ADD COLUMN edited TEXT NOT NULL DEFAULT ''`}, "schema 2 without schema 1"},
+		"incomplete invites": {writeV1Database, 1,
+			[]string{`CREATE TABLE invites (id INTEGER PRIMARY KEY)`}, "part of schema 3"},
+		"without schema 2": {writeV1Database, 1,
+			[]string{`CREATE TABLE invites (id, code_hash, prefix, max_uses, used_count, created_at)`}, "schema 3 without schema 2"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()

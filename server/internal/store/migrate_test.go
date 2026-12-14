@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -246,8 +247,7 @@ func expectSchema2Defaults(t *testing.T, db *sql.DB, n int) {
 	}
 }
 
-// The live database is at version 1: migrating it to 2 must keep every row of
-// every table and copy it first.
+// Migrating a version 1 database must keep every row and copy it first.
 func TestMigrateFromV1KeepsEveryRow(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "passkey-box.db")
@@ -265,13 +265,13 @@ func TestMigrateFromV1KeepsEveryRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Migration.From != 1 || s.Migration.To != 2 || s.Migration.Snapshot == "" {
+	if s.Migration.From != 1 || s.Migration.To != SchemaVersion || s.Migration.Snapshot == "" {
 		t.Fatalf("migration = %+v", s.Migration)
 	}
 	if got := dumpRows(t, s.db, v1Columns); !reflect.DeepEqual(got, before) {
 		t.Fatalf("rows changed by the migration:\nbefore %v\nafter  %v", before, got)
 	}
-	if v := userVersion(t, s.db); v != 2 {
+	if v := userVersion(t, s.db); v != SchemaVersion {
 		t.Fatalf("user_version = %d", v)
 	}
 	expectSchema2Defaults(t, s.db, 5)
@@ -288,7 +288,7 @@ func TestMigrateFromV1KeepsEveryRow(t *testing.T) {
 	}
 
 	// The snapshot is a copy of the version 1 database, as private as it.
-	if got := snapshots(t, dir); len(got) != 1 || got[0] != s.Migration.Snapshot || !strings.Contains(got[0], ".pre-v2-") {
+	if got := snapshots(t, dir); len(got) != 1 || got[0] != s.Migration.Snapshot || !strings.Contains(got[0], fmt.Sprintf(".pre-v%d-", SchemaVersion)) {
 		t.Fatalf("snapshots = %v, migration %+v", got, s.Migration)
 	}
 	if fi, err := os.Stat(s.Migration.Snapshot); err != nil || fi.Mode().Perm() != 0o600 {
@@ -315,12 +315,59 @@ func TestMigrateFromV1KeepsEveryRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if s.Migration.From != 2 || s.Migration.Snapshot != "" || len(snapshots(t, dir)) != 1 {
+	if s.Migration.From != SchemaVersion || s.Migration.Snapshot != "" || len(snapshots(t, dir)) != 1 {
 		t.Fatalf("second open migration = %+v", s.Migration)
 	}
 }
 
-// 0.6.0 must keep working on a schema 2 database after a rollback. These are
+// A logical backup loses user_version. If an older build opened it first,
+// schema 2 may also be marked as version 1.
+func TestMigrateFromV2KeepsEveryRow(t *testing.T) {
+	cols := maps.Clone(v1Columns)
+	cols["credentials"] += ", fields, edited"
+	for _, v := range []int{2, 0, 1} {
+		t.Run(fmt.Sprintf("version-%d", v), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "pkb.db")
+			writeV1Database(t, path)
+			db := openRaw(t, path)
+			tx, err := db.Begin()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := migrateV2(t.Context(), tx); err != nil {
+				t.Fatal(err)
+			}
+			if err := tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			mustExec(t, db, `UPDATE credentials SET edited = 'rp_name',
+				fields = '[{"id":"ZmllbGQx","label":"PIN","type":"password","value":"1234"}]' WHERE id = 'Yw'`)
+			mustExec(t, db, fmt.Sprintf(`PRAGMA user_version = %d`, v))
+			before := dumpRows(t, db, cols)
+
+			s, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if s.Migration.From != 2 || s.Migration.To != SchemaVersion || s.Migration.Snapshot == "" {
+				t.Fatalf("migration = %+v", s.Migration)
+			}
+			snap := openRaw(t, s.Migration.Snapshot)
+			if userVersion(t, snap) != 2 || !reflect.DeepEqual(dumpRows(t, snap, cols), before) {
+				t.Fatal("snapshot differs from the version 2 database")
+			}
+			if !reflect.DeepEqual(dumpRows(t, s.db, cols), before) {
+				t.Fatal("migration changed existing rows")
+			}
+			if invites, err := s.ListInvites(t.Context()); err != nil || len(invites) != 0 {
+				t.Fatalf("new invites table = %v, %v", invites, err)
+			}
+		})
+	}
+}
+
+// 0.6.0 must keep working on a migrated database after a rollback. These are
 // its credential statements (server/internal/store/credentials.go at c3919dd).
 func TestVersion1StatementsWorkAfterMigration(t *testing.T) {
 	const (
@@ -409,7 +456,7 @@ func TestVersion1StatementsWorkAfterMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if s.Migration.From != 2 || s.Migration.Snapshot != "" {
+	if s.Migration.From != SchemaVersion || s.Migration.Snapshot != "" {
 		t.Fatalf("migration after the rollback = %+v", s.Migration)
 	}
 	if c, err := s.GetCredential(t.Context(), 2, "bmV3"); err != nil || c.UserName != "new@example.com" {
